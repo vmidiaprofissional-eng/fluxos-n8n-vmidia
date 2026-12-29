@@ -5,6 +5,8 @@
 | Atendimento com IA | [atendimento-ia.json](atendimento-ia.json) | [Guia-FLUXO.pdf](Guia-FLUXO.pdf) |
 | Rastreamento de venda | [rastreio-venda.json](rastreio-venda.json) | [Guia-ORIGEM.pdf](Guia-ORIGEM.pdf) |
 
+O fluxo de atendimento também manda, de manhã, um relatório com os contatos que a IA atendeu.
+
 ## Como começar
 
 1. Clique no botão verde **Code** e em **Download ZIP**. Descompacte.

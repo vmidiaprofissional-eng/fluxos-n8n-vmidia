@@ -1,5 +1,7 @@
 {
-  "settings": {},
+  "settings": {
+    "timezone": "America/Sao_Paulo"
+  },
   "name": "Atendimento com IA (modelo geral)",
   "nodes": [
     {
@@ -124,7 +126,7 @@
         "options": {},
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ instrucoes: 'Você atende pela empresa SUA_EMPRESA. Use só as informações dadas. Pergunte nome, necessidade e prazo. Se não souber ou pedirem uma pessoa, marque transferir=true. Responda em JSON com resposta, resumo e transferir.', historico: $json.historico ?? [], mensagem: $('Fora do horário?').item.json.texto }) }}"
+        "jsonBody": "={{ JSON.stringify({ instrucoes: 'Você atende pela empresa SUA_EMPRESA. Use só as informações dadas. Descubra aos poucos, uma pergunta por vez: nome, produto ou serviço de interesse, orçamento e prazo. Nunca invente: o que a pessoa não disse fica vazio. Repita o que ela já disse antes. urgencia: alta (quer para agora ou pede retorno rápido), media (tem prazo nas próximas semanas) ou baixa (só pesquisando). Em observacoes, anote o que o vendedor precisa saber. Se não souber ou pedirem uma pessoa, marque transferir=true. Responda em JSON com resposta, resumo, nome, interesse, orcamento, prazo, urgencia, observacoes e transferir.', historico: $json.historico ?? [], mensagem: $('Fora do horário?').item.json.texto }) }}"
       },
       "disabled": true
     },
@@ -138,7 +140,7 @@
         420
       ],
       "parameters": {
-        "jsCode": "// AJUSTE: cada IA devolve num formato. Deixe a saída com: resposta, resumo, transferir.\nconst lead = $('Fora do horário?').first().json;\nlet r = $input.first().json;\nif ((() => { try { return $('DEMONSTRAÇÃO (clique aqui)').isExecuted; } catch (e) { return false; } })()) r = { resposta: 'Oi! Aqui é o atendimento. Posso te ajudar agora. O que você está procurando e para quando?', resumo: 'Pediu preço fora do horário', transferir: false };\nif (!r.resposta) throw new Error('A IA não devolveu \"resposta\": confira o bloco [SUA IA]');\nreturn [{ json: { telefone: lead.telefone, resposta: r.resposta, resumo: r.resumo ?? '', transferir: !!r.transferir } }];"
+        "jsCode": "// AJUSTE: cada IA devolve num formato. Deixe a saída com os campos abaixo.\nconst lead = $('Fora do horário?').first().json;\nlet r = $input.first().json;\nif ((() => { try { return $('DEMONSTRAÇÃO (clique aqui)').isExecuted; } catch (e) { return false; } })()) r = { resposta: 'Oi! Aqui é o atendimento. Posso te ajudar agora. O que você está procurando e para quando?', resumo: 'Pediu preço fora do horário', interesse: 'Ainda não informado', urgencia: 'media', transferir: false };\nif (!r.resposta) throw new Error('A IA não devolveu \"resposta\": confira o bloco [SUA IA]');\nconst t = x => String(x ?? '').trim();\nreturn [{ json: {\n  telefone: lead.telefone,\n  nome: t(r.nome) || lead.nome || '',\n  resposta: r.resposta,\n  resumo: t(r.resumo),\n  interesse: t(r.interesse),        // AJUSTE: troque ou acrescente campos do seu negócio\n  orcamento: t(r.orcamento),\n  prazo: t(r.prazo),\n  urgencia: t(r.urgencia).toLowerCase(),\n  observacoes: t(r.observacoes),\n  transferir: r.transferir === true || r.transferir === 'true',\n  atendido_em: new Date().toISOString(),\n} }];"
       }
     },
     {
@@ -214,6 +216,107 @@
         "height": 330,
         "color": 5
       }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * 1-5"
+            }
+          ]
+        }
+      },
+      "name": "Todo dia útil às 8h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        860
+      ],
+      "id": "a28b8a2b-92dc-4f37-8b42-7cd5ad0170a3"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://SEU-CRM.exemplo/api/atendimentos?desde={{ $now.minus({ hours: $now.weekday === 1 ? 72 : 24 }).toUTC().toISO() }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "name": "[SEU CRM] atendimentos da noite",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        320,
+        860
+      ],
+      "id": "1aa12a4c-c974-40ed-b42d-99ffa5abd6e8",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Dados de demonstração. Ninguém aqui existe.\nreturn [{ json: { data: [\n  { nome: 'Ana (exemplo)', telefone: '5500000000001', interesse: 'Plano mensal', orcamento: 'Até R$ 500', prazo: 'Esta semana', urgencia: 'alta', resumo: 'Quer começar logo e pediu o valor.', observacoes: 'Prefere contato à tarde.', transferir: true },\n  { nome: 'Bruno (exemplo)', telefone: '5500000000002', interesse: 'Orçamento para a loja', orcamento: '', prazo: 'Mês que vem', urgencia: 'media', resumo: 'Está comparando opções.', observacoes: '', transferir: false },\n  { nome: 'Carla (exemplo)', telefone: '5500000000003', interesse: 'Informações gerais', orcamento: '', prazo: '', urgencia: 'baixa', resumo: 'Só pesquisando por enquanto.', observacoes: '', transferir: false },\n] } }];"
+      },
+      "name": "Atendimentos fictícios",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        1020
+      ],
+      "id": "7134f05d-5afa-49e1-84f6-14d541de8d8a"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Um relatório só, com os urgentes primeiro. Aceita {data: [...]} ou um item por atendimento.\nconst todos = $input.all().flatMap(i => Array.isArray(i.json.data) ? i.json.data : [i.json]).filter(a => a.telefone);\nconst porContato = new Map();\nfor (const a of todos) {\n  const preenchido = Object.fromEntries(Object.entries(a).filter(([, v]) => v !== '' && v != null));\n  porContato.set(a.telefone, { ...porContato.get(a.telefone), ...preenchido });\n}\nconst ordem = { alta: 0, media: 1, 'média': 1, baixa: 2 };\nconst lista = [...porContato.values()].sort((a, b) => (ordem[a.urgencia] ?? 3) - (ordem[b.urgencia] ?? 3));\nif (!lista.length) return [];                 // ninguém chamou: não manda nada\nconst ni = 'não informado';\nconst urgentes = lista.filter(a => a.urgencia === 'alta').length;\nconst blocos = lista.map((a, i) => [\n  `${i + 1}. ${a.nome || 'Sem nome'} · ${a.telefone}`,\n  `Urgência: ${a.urgencia || ni}${a.transferir ? ' · PEDE UMA PESSOA' : ''}`,\n  `Interesse: ${a.interesse || ni}`,\n  `Orçamento: ${a.orcamento || ni}`,\n  `Prazo: ${a.prazo || ni}`,\n  `Resumo: ${a.resumo || ni}`,\n  a.observacoes ? `Observações: ${a.observacoes}` : null,\n  `Abrir conversa: https://wa.me/${String(a.telefone).replace(/\\D/g, '')}`,\n].filter(Boolean).join('\\n'));\nconst total = `${lista.length} ${lista.length === 1 ? 'contato' : 'contatos'}`;\nreturn [{ json: {\n  total: lista.length,\n  urgentes,\n  assunto: `Atendimentos fora do horário: ${total}${urgentes ? `, ${urgentes} com urgência alta` : ''}`,\n  texto: `A IA atendeu ${total} desde o último expediente.\\n\\n${blocos.join('\\n\\n')}`,\n} }];"
+      },
+      "name": "Montar relatório",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        860
+      ],
+      "id": "236d3fbe-7ab4-4ca3-8988-4a9d289bd267"
+    },
+    {
+      "parameters": {
+        "fromEmail": "atendimento@SUA-EMPRESA.exemplo",
+        "toEmail": "time@SUA-EMPRESA.exemplo",
+        "subject": "={{ $json.assunto }}",
+        "emailFormat": "text",
+        "text": "={{ $json.texto }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "name": "[SEU E-MAIL] enviar relatório ao time",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1280,
+        860
+      ],
+      "id": "9eb46f05-2ec1-4360-899f-7a80337fa8a1",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "content": "## 3 · De manhã, o time recebe o relatório\nQuem chamou, o que quer e quem é urgente · ⬇ **SEU CRM AQUI** · ⬇ **SEU E-MAIL AQUI**",
+        "width": 1960,
+        "height": 480,
+        "color": 6
+      },
+      "name": "C",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        700
+      ],
+      "id": "1b53b65b-7571-41b1-bfea-8e8952292b5a"
     }
   ],
   "connections": {
@@ -233,6 +336,11 @@
         [
           {
             "node": "Mensagem fictícia",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Atendimentos fictícios",
             "type": "main",
             "index": 0
           }
@@ -321,6 +429,50 @@
         [
           {
             "node": "[SEU CRM] salvar resumo e etapa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atendimentos fictícios": {
+      "main": [
+        [
+          {
+            "node": "Montar relatório",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Todo dia útil às 8h": {
+      "main": [
+        [
+          {
+            "node": "[SEU CRM] atendimentos da noite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "[SEU CRM] atendimentos da noite": {
+      "main": [
+        [
+          {
+            "node": "Montar relatório",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar relatório": {
+      "main": [
+        [
+          {
+            "node": "[SEU E-MAIL] enviar relatório ao time",
             "type": "main",
             "index": 0
           }
