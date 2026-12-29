@@ -1,0 +1,575 @@
+{
+  "settings": {},
+  "name": "Rastreamento de venda (modelo geral)",
+  "nodes": [
+    {
+      "id": "dd3a811e-c996-41b4-88ff-3cd951b4417b",
+      "name": "WhatsApp: mensagem recebida",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rastreio-entrada",
+        "options": {}
+      }
+    },
+    {
+      "id": "8ae71f7b-0296-4fbc-b8db-ebf529799ae7",
+      "name": "WhatsApp: ler mensagem e origem",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const out = [];\nfor (const item of $input.all()) {\n  const b = item.json.body ?? item.json;\n  const v = b.entry?.[0]?.changes?.[0]?.value ?? b;   // aceita o Webhook e o WhatsApp Trigger\n  const m = v?.messages?.[0];\n  if (!m) continue;                       // avisos de status não viram lead\n  const r = m.referral ?? {};\n  out.push({ json: {\n    telefone: m.from,\n    texto: m.text?.body ?? '',\n    nome: v.contacts?.[0]?.profile?.name ?? '',\n    origem: r.source_type === 'ad' ? 'anuncio_meta' : 'sem_marcacao',\n    anuncio_id: r.source_id ?? null,\n    ctwa_clid: r.ctwa_clid ?? null,\n    primeira_mensagem_em: new Date(Number(m.timestamp) * 1000).toISOString(),\n  }});\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "27a5695f-60fa-4f3f-aa30-875ed177f213",
+      "name": "[SEU CRM] criar ou atualizar lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://SEU-CRM.exemplo/api/leads",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      },
+      "disabled": true
+    },
+    {
+      "id": "fd6cbe89-e4bc-413b-9cd2-cd7b3cfa23bf",
+      "name": "Dashboard: novo lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://SEU-DASHBOARD.exemplo/api/leads",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('WhatsApp: ler mensagem e origem').item.json) }}"
+      },
+      "disabled": true
+    },
+    {
+      "id": "70ce2666-0be9-4785-99bb-d164f030453b",
+      "name": "CRM: negócio ganho",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        420
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "crm-venda",
+        "options": {}
+      }
+    },
+    {
+      "id": "0b1b0ba7-7aa8-4d5a-9bbc-a7e83ab4dae0",
+      "name": "[SEU CRM] campos da venda + evento",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        420
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map(item => {\n  const d = item.json.body ?? item.json;\n  if (!d.negocio_id || !(Number(d.valor) > 0)) throw new Error('Venda sem negocio_id ou valor');\n  return { json: { ...d, valor: Number(d.valor), evento: { data: [{\n    event_name: 'Purchase',\n    event_time: Math.floor(new Date(d.fechado_em ?? Date.now()).getTime() / 1000),\n    event_id: 'venda-' + d.negocio_id,      // evita contar duas vezes\n    action_source: 'business_messaging',\n    messaging_channel: 'whatsapp',\n    user_data: { whatsapp_business_account_id: 'SEU_WABA_ID', ctwa_clid: d.ctwa_clid },\n    custom_data: { currency: 'BRL', value: Number(d.valor) },\n  }] } } };\n});"
+      }
+    },
+    {
+      "id": "e5e2b1ea-15e8-4a34-a93d-8d2c8df4a691",
+      "name": "Veio de anúncio?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        640,
+        420
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.ctwa_clid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "dd0aa980-b422-46ee-a6af-eada968342af",
+      "name": "Meta: devolver a venda",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        380
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v23.0/SEU_DATASET_ID/events",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.evento) }}"
+      },
+      "disabled": true
+    },
+    {
+      "id": "986380c3-5ade-481b-9523-8f3a606d8721",
+      "name": "Dashboard: registrar venda",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1280,
+        420
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://SEU-DASHBOARD.exemplo/api/vendas",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('[SEU CRM] campos da venda + evento').item.json) }}"
+      },
+      "disabled": true
+    },
+    {
+      "id": "f165434d-7504-4344-9070-0faa9719801b",
+      "name": "Todo dia às 8h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        800
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "7ff34704-ce57-48bf-b233-474a6a87a4e7",
+      "name": "Meta: gasto por anúncio",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        320,
+        800
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://graph.facebook.com/v23.0/act_SUA_CONTA/insights?level=ad&fields=ad_id,ad_name,spend&date_preset=last_30d&limit=500",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "disabled": true
+    },
+    {
+      "id": "31483c9b-cf08-4e9f-ba1a-e43b25b75157",
+      "name": "[SEU CRM] vendas e leads 30 dias",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        800
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://SEU-CRM.exemplo/api/resumo-por-anuncio?dias=30",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "disabled": true
+    },
+    {
+      "id": "6803031f-8db4-4fa5-b37e-16d1615c1b02",
+      "name": "Juntar gasto e vendas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        800
+      ],
+      "parameters": {
+        "jsCode": "const gasto = $('Meta: gasto por anúncio').first().json.data ?? [];\nconst vendas = $('[SEU CRM] vendas e leads 30 dias').first().json.data ?? [];\nif (!gasto.length) throw new Error('Sem gasto: ligue e configure os nós HTTP, ou use o botão de demonstração');\nreturn [{ json: { gasto, vendas } }];"
+      }
+    },
+    {
+      "id": "a32056fe-4055-4727-9abf-c339d09c5adf",
+      "name": "Calcular ROAS por anúncio",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1280,
+        800
+      ],
+      "parameters": {
+        "jsCode": "const { gasto, vendas } = $input.first().json;\nconst div = (a, b) => b ? Math.round((a / b) * 100) / 100 : null;\nreturn gasto.map(g => {\n  const v = vendas.find(x => x.anuncio_id === g.ad_id) ?? { leads: 0, clientes: 0, receita: 0 };\n  const investido = Number(g.spend);\n  return { json: {\n    anuncio: g.ad_name, investido, leads: v.leads, clientes: v.clientes, receita: v.receita,\n    custo_por_lead: div(investido, v.leads),\n    custo_por_cliente: div(investido, v.clientes),\n    roas: div(v.receita, investido),\n  }};\n}).sort((a, b) => (b.json.roas ?? 0) - (a.json.roas ?? 0));"
+      }
+    },
+    {
+      "id": "72571538-3622-45d0-a1e1-0e57d21f0015",
+      "name": "Dashboard: atualizar painel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1600,
+        800
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://SEU-DASHBOARD.exemplo/api/roas",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      },
+      "disabled": true
+    },
+    {
+      "id": "61461842-b388-4f49-bc79-44af991e6f45",
+      "name": "Dados fictícios",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        1010
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: {\n  gasto: [\n    { ad_id: '1', ad_name: 'Vídeo A (demo)', spend: '1000' },\n    { ad_id: '2', ad_name: 'Imagem B (demo)', spend: '1000' },\n  ],\n  vendas: [\n    { anuncio_id: '1', leads: 100, clientes: 2, receita: 1600 },\n    { anuncio_id: '2', leads: 40, clientes: 8, receita: 6400 },\n  ],\n}}];"
+      }
+    },
+    {
+      "id": "3c21294c-2847-4d64-8193-0c95ef28b8bf",
+      "name": "DEMONSTRAÇÃO (clique aqui)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        420
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "307fbdca-4310-4e4d-a5b5-9acbd5f9671d",
+      "name": "Lead fictício",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        180
+      ],
+      "parameters": {
+        "jsCode": "// Dados de demonstração, no mesmo formato que o WhatsApp oficial envia.\nreturn [{ json: { entry: [{ changes: [{ value: {\n  contacts: [{ profile: { name: 'Lead (demo)' } }],\n  messages: [{ from: '5500000000000', timestamp: String(Math.floor(Date.now() / 1000)),\n      text: { body: 'Vi o anúncio e quero saber mais' },\n      referral: { source_type: 'ad', source_id: '2', ctwa_clid: 'demo-clid' } }],\n} }] }] } }];"
+      }
+    },
+    {
+      "id": "30d34bf1-d155-4857-b053-99c826ab01b4",
+      "name": "Venda fictícia",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        600
+      ],
+      "parameters": {
+        "jsCode": "// Venda de demonstração: o mesmo lead fechando negócio.\nreturn [{ json: { negocio_id: 'demo-1', valor: 800, ctwa_clid: 'demo-clid', anuncio_id: '2', fechado_em: new Date().toISOString() } }];"
+      }
+    },
+    {
+      "id": "e6f0ba92-919a-4295-a6bf-c77223bcd406",
+      "name": "A",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -170
+      ],
+      "parameters": {
+        "content": "## 1 · Lead chega com a origem\nLigue o WhatsApp oficial\n⬇ **SEU CRM AQUI** · ⬇ seu dashboard",
+        "width": 1240,
+        "height": 330,
+        "color": 4
+      }
+    },
+    {
+      "id": "6c603879-fbf2-45c7-9530-8fff2c81d9b1",
+      "name": "C",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        270
+      ],
+      "parameters": {
+        "content": "## 2 · Venda volta para a Meta\n⬇ **SEU CRM AQUI** (campos da venda) · seu dataset da Meta",
+        "width": 1560,
+        "height": 330,
+        "color": 3
+      }
+    },
+    {
+      "id": "bbcabf63-d72d-45a0-a06c-1e522d509b54",
+      "name": "D",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        640
+      ],
+      "parameters": {
+        "content": "## 3 · ROAS todo dia\n⬇ sua conta de anúncios · ⬇ **SEU CRM AQUI** · ⬇ seu dashboard",
+        "width": 1860,
+        "height": 560,
+        "color": 6
+      }
+    }
+  ],
+  "connections": {
+    "WhatsApp: mensagem recebida": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp: ler mensagem e origem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp: ler mensagem e origem": {
+      "main": [
+        [
+          {
+            "node": "[SEU CRM] criar ou atualizar lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "[SEU CRM] criar ou atualizar lead": {
+      "main": [
+        [
+          {
+            "node": "Dashboard: novo lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM: negócio ganho": {
+      "main": [
+        [
+          {
+            "node": "[SEU CRM] campos da venda + evento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "[SEU CRM] campos da venda + evento": {
+      "main": [
+        [
+          {
+            "node": "Veio de anúncio?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Veio de anúncio?": {
+      "main": [
+        [
+          {
+            "node": "Meta: devolver a venda",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Dashboard: registrar venda",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Meta: devolver a venda": {
+      "main": [
+        [
+          {
+            "node": "Dashboard: registrar venda",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Todo dia às 8h": {
+      "main": [
+        [
+          {
+            "node": "Meta: gasto por anúncio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Meta: gasto por anúncio": {
+      "main": [
+        [
+          {
+            "node": "[SEU CRM] vendas e leads 30 dias",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "[SEU CRM] vendas e leads 30 dias": {
+      "main": [
+        [
+          {
+            "node": "Juntar gasto e vendas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Juntar gasto e vendas": {
+      "main": [
+        [
+          {
+            "node": "Calcular ROAS por anúncio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dados fictícios": {
+      "main": [
+        [
+          {
+            "node": "Calcular ROAS por anúncio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calcular ROAS por anúncio": {
+      "main": [
+        [
+          {
+            "node": "Dashboard: atualizar painel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DEMONSTRAÇÃO (clique aqui)": {
+      "main": [
+        [
+          {
+            "node": "Lead fictício",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Venda fictícia",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Dados fictícios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lead fictício": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp: ler mensagem e origem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Venda fictícia": {
+      "main": [
+        [
+          {
+            "node": "[SEU CRM] campos da venda + evento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

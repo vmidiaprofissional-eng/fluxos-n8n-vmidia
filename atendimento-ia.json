@@ -1,0 +1,331 @@
+{
+  "settings": {},
+  "name": "Atendimento com IA (modelo geral)",
+  "nodes": [
+    {
+      "id": "757e0d10-394a-4904-83db-e20c3ec434bb",
+      "name": "WhatsApp: mensagem recebida",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "atendimento-entrada",
+        "options": {}
+      }
+    },
+    {
+      "id": "218ffb72-3a94-4084-b4c6-db5508712b4a",
+      "name": "WhatsApp: ler mensagem e origem",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const out = [];\nfor (const item of $input.all()) {\n  const b = item.json.body ?? item.json;\n  const v = b.entry?.[0]?.changes?.[0]?.value ?? b;   // aceita o Webhook e o WhatsApp Trigger\n  const m = v?.messages?.[0];\n  if (!m) continue;                       // avisos de status não viram lead\n  const r = m.referral ?? {};\n  out.push({ json: {\n    telefone: m.from,\n    texto: m.text?.body ?? '',\n    nome: v.contacts?.[0]?.profile?.name ?? '',\n    origem: r.source_type === 'ad' ? 'anuncio_meta' : 'sem_marcacao',\n    anuncio_id: r.source_id ?? null,\n    ctwa_clid: r.ctwa_clid ?? null,\n    primeira_mensagem_em: new Date(Number(m.timestamp) * 1000).toISOString(),\n  }});\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "0257a07d-216f-4cbd-85a8-61b4d6af2655",
+      "name": "[SEU CRM] criar ou atualizar lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://SEU-CRM.exemplo/api/leads",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      },
+      "disabled": true
+    },
+    {
+      "id": "ce6d3033-fdc3-4205-abf2-94cfc06a9a97",
+      "name": "DEMONSTRAÇÃO (clique aqui)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "f33876ba-fe89-4a67-8b94-74500623853c",
+      "name": "Mensagem fictícia",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        180
+      ],
+      "parameters": {
+        "jsCode": "// Dados de demonstração, no mesmo formato que o WhatsApp oficial envia.\nreturn [{ json: { entry: [{ changes: [{ value: {\n  contacts: [{ profile: { name: 'Lead (demo)' } }],\n  messages: [{ from: '5500000000000', timestamp: String(Math.floor(Date.now() / 1000)),\n      text: { body: 'Oi, qual o preço?' } }],\n} }] }] } }];"
+      }
+    },
+    {
+      "id": "b3667c17-d6a7-4c9c-9245-d7e6a6dae1d7",
+      "name": "Fora do horário?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        420
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// AJUSTE: expediente da empresa. Só segue para a IA fora dele (a demonstração sempre segue).\nconst lead = $('WhatsApp: ler mensagem e origem').isExecuted ? $('WhatsApp: ler mensagem e origem').item.json : $json;\nconst p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', weekday: 'short', hour: '2-digit', hourCycle: 'h23' })\n  .formatToParts(new Date()).map(x => [x.type, x.value]));\nconst aberto = !['Sat', 'Sun'].includes(p.weekday) && Number(p.hour) >= 8 && Number(p.hour) < 18;\nif (!(() => { try { return $('DEMONSTRAÇÃO (clique aqui)').isExecuted; } catch (e) { return false; } })() && (aberto || !lead.texto)) return null;\nreturn { json: lead };"
+      }
+    },
+    {
+      "id": "f52bcbe6-2a64-4370-94bd-f051644eead4",
+      "name": "[SEU CRM] buscar histórico da conversa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        320,
+        420
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://SEU-CRM.exemplo/api/conversas/{{ $json.telefone }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "disabled": true
+    },
+    {
+      "id": "1a6f29a2-2f40-453b-96e4-ad05a4721490",
+      "name": "[SUA IA] gerar resposta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        420
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://SEU-MODELO-DE-IA.exemplo/responder",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ instrucoes: 'Você atende pela empresa SUA_EMPRESA. Use só as informações dadas. Pergunte nome, necessidade e prazo. Se não souber ou pedirem uma pessoa, marque transferir=true. Responda em JSON com resposta, resumo e transferir.', historico: $json.historico ?? [], mensagem: $('Fora do horário?').item.json.texto }) }}"
+      },
+      "disabled": true
+    },
+    {
+      "id": "ea811bc2-02af-4d16-9685-ba8b795218f5",
+      "name": "[SUA IA] ler a resposta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        420
+      ],
+      "parameters": {
+        "jsCode": "// AJUSTE: cada IA devolve num formato. Deixe a saída com: resposta, resumo, transferir.\nconst lead = $('Fora do horário?').first().json;\nlet r = $input.first().json;\nif ((() => { try { return $('DEMONSTRAÇÃO (clique aqui)').isExecuted; } catch (e) { return false; } })()) r = { resposta: 'Oi! Aqui é o atendimento. Posso te ajudar agora. O que você está procurando e para quando?', resumo: 'Pediu preço fora do horário', transferir: false };\nif (!r.resposta) throw new Error('A IA não devolveu \"resposta\": confira o bloco [SUA IA]');\nreturn [{ json: { telefone: lead.telefone, resposta: r.resposta, resumo: r.resumo ?? '', transferir: !!r.transferir } }];"
+      }
+    },
+    {
+      "id": "c07ead90-9eab-4d8a-b4c4-8f4db35bcf96",
+      "name": "WhatsApp: enviar resposta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1280,
+        420
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v23.0/SEU_PHONE_NUMBER_ID/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $json.telefone, type: 'text', text: { body: $json.resposta } }) }}"
+      },
+      "disabled": true
+    },
+    {
+      "id": "109357eb-a2a2-4fab-8ed1-4e5427fc49f2",
+      "name": "[SEU CRM] salvar resumo e etapa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1600,
+        420
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://SEU-CRM.exemplo/api/conversas",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('[SUA IA] ler a resposta').item.json) }}"
+      },
+      "disabled": true
+    },
+    {
+      "id": "e4d09f7e-227c-495c-a7b0-0c0f6b3176a7",
+      "name": "A",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -170
+      ],
+      "parameters": {
+        "content": "## 1 · Mensagem chega\nLigue o WhatsApp oficial\n⬇ **SEU CRM AQUI**",
+        "width": 960,
+        "height": 330,
+        "color": 4
+      }
+    },
+    {
+      "id": "1a94ef19-fb37-4606-8438-fa4b8ad57707",
+      "name": "B",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        270
+      ],
+      "parameters": {
+        "content": "## 2 · A IA atende fora do horário\nAjuste o horário · ⬇ **SEU CRM AQUI** · ⬇ **SUA IA AQUI** · ligue o envio",
+        "width": 1960,
+        "height": 330,
+        "color": 5
+      }
+    }
+  ],
+  "connections": {
+    "WhatsApp: mensagem recebida": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp: ler mensagem e origem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DEMONSTRAÇÃO (clique aqui)": {
+      "main": [
+        [
+          {
+            "node": "Mensagem fictícia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mensagem fictícia": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp: ler mensagem e origem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp: ler mensagem e origem": {
+      "main": [
+        [
+          {
+            "node": "[SEU CRM] criar ou atualizar lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "[SEU CRM] criar ou atualizar lead": {
+      "main": [
+        [
+          {
+            "node": "Fora do horário?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fora do horário?": {
+      "main": [
+        [
+          {
+            "node": "[SEU CRM] buscar histórico da conversa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "[SEU CRM] buscar histórico da conversa": {
+      "main": [
+        [
+          {
+            "node": "[SUA IA] gerar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "[SUA IA] gerar resposta": {
+      "main": [
+        [
+          {
+            "node": "[SUA IA] ler a resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "[SUA IA] ler a resposta": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp: enviar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp: enviar resposta": {
+      "main": [
+        [
+          {
+            "node": "[SEU CRM] salvar resumo e etapa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
